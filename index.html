@@ -1035,6 +1035,16 @@
 
     <!-- ================= VISTA CORRECCIONES ================= -->
     <section id="view-correcciones" class="view hidden">
+      <!-- PREGUNTAS PARA CARLOS (11-dic-2026, Oscar #4118): los agentes preguntan lo que
+           solo se sabe en planta, Carlos escribe la respuesta aqui y con eso se corrige el
+           registro. Guardar una respuesta NO cambia el inventario: solo guarda el texto. -->
+      <div class="card" id="pcCaja">
+        <div class="section-title">Preguntas para Carlos <span id="pcCuenta"></span></div>
+        <div class="hint" style="margin-bottom:8px">Lo que el equipo necesita saber de la planta. Escriba la respuesta y toque Guardar respuesta. Con eso se corrige el registro; aquí no se cambia el inventario.</div>
+        <div id="pcEstado" class="status"></div>
+        <div id="pcLista"></div>
+        <details style="margin-top:10px"><summary>Ya respondidas</summary><div id="pcRespondidas"></div></details>
+      </div>
       <div class="card">
         <div class="section-title">Correcciones rápidas</div>
         <div class="status warn" style="display:block;margin-top:0">
@@ -1762,6 +1772,8 @@
             cargarPreguntasPendientes();
           }, function () { cargarPreguntasPendientes(); });
         });
+        // Preguntas para Carlos: al abrir la app ya sabe cuantas hay (sale en la pestaña).
+        setTimeout(function () { try { cargarPreguntasCarlos(); } catch (e) {} }, 3000);
       });
     });
 
@@ -5425,8 +5437,103 @@
       });
       if (tab === 'inventario') loadInventario(); // siempre se actualiza al abrir
       if (tab === 'movimientos' && !state.registros) loadMovimientos();
-      if (tab === 'correcciones') { loadCorrecciones(false); loadCasos(false); }
+      if (tab === 'correcciones') { loadCorrecciones(false); loadCasos(false); cargarPreguntasCarlos(); }
       if (tab === 'revisar') loadRevision(false);
+    }
+
+    // ================== PREGUNTAS PARA CARLOS (11-dic-2026, Oscar #4118) ==================
+    // Lee y guarda directo en el Worker (fetch con la llave). Guardar solo guarda el texto
+    // de la respuesta; la correccion del registro la hace despues el agente que pregunto.
+    function pcLlamar(cuerpo, ok, mal) {
+      if (!LAB_API || !LAB_LLAVE || typeof fetch !== 'function') { mal('Sin conexión con el servidor.'); return; }
+      cuerpo.llave = LAB_LLAVE;
+      fetch(LAB_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(cuerpo)
+      }).then(function (r) { return r.json(); })
+        .then(function (d) { if (d && d.ok) ok(d); else mal((d && d.error) || 'No se pudo.'); })
+        .catch(function (e) { mal('No hubo conexión: ' + ((e && e.message) || e)); });
+    }
+
+    function pcFecha(iso) {
+      if (!iso) return '';
+      try { return new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+      catch (e) { return String(iso).slice(0, 16); }
+    }
+
+    function cargarPreguntasCarlos(aviso) {
+      var estado = document.getElementById('pcEstado');
+      if (!estado) return;
+      if (!aviso) { estado.className = 'status warn'; estado.textContent = 'Cargando preguntas...'; }
+      pcLlamar({ action: 'preguntas_carlos' }, function (d) {
+        // El aviso de 'respuesta guardada' NO se borra al recargar la lista.
+        estado.className = aviso ? 'status ok' : 'status';
+        estado.textContent = aviso || '';
+        pintarPreguntasCarlos(d.pendientes || [], d.respondidas || []);
+      }, function (msg) {
+        estado.className = 'status err';
+        estado.textContent = 'No se pudieron cargar las preguntas. ' + msg;
+      });
+    }
+
+    function pintarPreguntasCarlos(pend, resp) {
+      var cuenta = document.getElementById('pcCuenta');
+      cuenta.textContent = pend.length ? '(' + pend.length + ' por responder)' : '';
+      var pestana = document.querySelector('.tab-btn[data-tab="correcciones"]');
+      if (pestana) {
+        var marca = pestana.querySelector('.pc-marca');
+        if (!marca) { marca = document.createElement('span'); marca.className = 'pc-marca'; marca.style.cssText = 'margin-left:4px;background:#c0392b;color:#fff;border-radius:10px;padding:0 6px;font-size:12px'; pestana.appendChild(marca); }
+        marca.textContent = pend.length ? String(pend.length) : '';
+        marca.style.display = pend.length ? '' : 'none';
+      }
+      var lista = document.getElementById('pcLista');
+      // Lo que Carlos ya escribio en otras cajas no se pierde al repintar.
+      var escrito = {};
+      lista.querySelectorAll('textarea[id^="pcResp"]').forEach(function (t) { if (t.value) escrito[t.id] = t.value; });
+      if (!pend.length) {
+        lista.innerHTML = '<div class="hint">No hay preguntas por responder.</div>';
+      } else {
+        lista.innerHTML = pend.map(function (q) {
+          return '<div class="corr-card" style="margin-bottom:10px">'
+            + '<p style="margin:0 0 6px;font-weight:700">' + esc(q.pregunta) + '</p>'
+            + (q.contexto ? '<p class="hint" style="margin:0 0 6px">' + esc(q.contexto) + '</p>' : '')
+            + '<p class="hint" style="margin:0 0 6px">Pregunta ' + esc(q.id) + ' · ' + esc(pcFecha(q.cuando)) + '</p>'
+            + '<textarea id="pcResp' + esc(q.id) + '" rows="3" style="width:100%;box-sizing:border-box" placeholder="Escriba aquí la respuesta"></textarea>'
+            + '<button type="button" class="btn-naranja" data-pc-id="' + esc(q.id) + '" style="margin-top:6px">Guardar respuesta</button>'
+            + '</div>';
+        }).join('');
+        Object.keys(escrito).forEach(function (k) { var t = document.getElementById(k); if (t) t.value = escrito[k]; });
+        lista.querySelectorAll('button[data-pc-id]').forEach(function (b) {
+          b.addEventListener('click', function () { responderPreguntaCarlos(b.getAttribute('data-pc-id'), b); });
+        });
+      }
+      var hechas = document.getElementById('pcRespondidas');
+      hechas.innerHTML = resp.length ? resp.map(function (q) {
+        return '<div style="padding:8px 0;border-bottom:1px solid #e5e5e5">'
+          + '<div style="font-weight:700">' + esc(q.pregunta) + '</div>'
+          + '<div>' + esc(q.respuesta) + '</div>'
+          + '<div class="hint">' + esc(pcFecha(q.respondida))
+          + (q.corregida ? ' · Registro corregido: ' + esc(q.nota_correccion || '') : ' · Falta corregir el registro') + '</div>'
+          + '</div>';
+      }).join('') : '<div class="hint">Todavía no hay respuestas.</div>';
+    }
+
+    function responderPreguntaCarlos(id, boton) {
+      var caja = document.getElementById('pcResp' + id);
+      var texto = caja ? String(caja.value || '').trim() : '';
+      var estado = document.getElementById('pcEstado');
+      if (!texto) { estado.className = 'status err'; estado.textContent = 'Escriba la respuesta antes de guardar.'; return; }
+      boton.disabled = true;
+      boton.textContent = 'Guardando...';
+      pcLlamar({ action: 'responder_carlos', id: id, respuesta: texto, quien: 'Carlos (app)' }, function () {
+        cargarPreguntasCarlos('Respuesta guardada (pregunta ' + id + '). Gracias.');
+      }, function (msg) {
+        boton.disabled = false;
+        boton.textContent = 'Guardar respuesta';
+        estado.className = 'status err';
+        estado.textContent = 'No se guardó la respuesta: ' + msg + ' Lo escrito sigue en la caja; intente otra vez.';
+      });
     }
 
     // ================== INVENTARIO ==================
