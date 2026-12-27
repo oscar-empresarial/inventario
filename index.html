@@ -580,6 +580,27 @@
   </style>
 </head>
 <body>
+  <!-- SOLO PUBLICA: este aviso sale unicamente en la pagina vieja; empacar_laboratorio.mjs lo quita de la privada (26-dic-2026). -->
+  <div style="position:sticky;top:0;z-index:60;padding:12px 14px;background:#e0ecff;border-bottom:2px solid #1d4ed8;color:#12305f;font-weight:600;line-height:1.45">Esta pantalla ahora se abre con tu usuario y tu clave, para que nadie de afuera vea el laboratorio.
+    <a id="fcAbrirNueva" href="https://full-gestion-clientes.pages.dev/laboratorio" style="display:inline-block;margin:8px 0 2px;padding:10px 16px;border-radius:10px;background:#1d4ed8;color:#fff;text-decoration:none">Abrir la nueva</a>
+    <div id="fcAbrirEspera" style="display:none;margin:8px 0 2px"></div>
+    <div style="font-weight:400;font-size:14px">Si no te acuerdas de la clave, pídesela a Oscar. Mientras tanto, esta sigue funcionando igual.</div></div>
+  <script>
+    // Un registro que Google no ha confirmado vive en ESTA pagina: si se pasa a la nueva, alla no aparece ni se reenvia. Mientras haya alguno, no hay boton.
+    (function () {
+      var boton = document.getElementById('fcAbrirNueva'), espera = document.getElementById('fcAbrirEspera');
+      if (!boton || !espera) return;
+      function mirar() {
+        var n = 0;
+        try { n = Object.keys(JSON.parse(localStorage.getItem('fullcompany_operaciones_pendientes_v1') || '{}') || {}).length; } catch (e) {}
+        boton.style.display = n ? 'none' : 'inline-block';
+        espera.style.display = n ? 'block' : 'none';
+        espera.textContent = n ? 'Antes de pasarte, deja esta página abierta: tiene ' + (n === 1 ? 'un registro' : n + ' registros') + ' sin confirmar. El botón vuelve cuando se ' + (n === 1 ? 'confirme.' : 'confirmen.') : '';
+      }
+      mirar(); setInterval(mirar, 4000);
+    })();
+  </script>
+  <!-- /SOLO PUBLICA -->
   <header>
     <img src="logo.png" alt="Full Company" class="logo-header" onerror="this.style.display='none'" />
     <h1>Full Company · Producción e Inventario</h1>
